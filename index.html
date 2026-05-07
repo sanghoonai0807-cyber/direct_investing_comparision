@@ -125,22 +125,26 @@ let chart;
 function fmt(val) { return '₩ ' + Math.round(val).toLocaleString(); }
 
 function calculateSimulation(contribution, duration, baseRate, directRate, divYield) {
-    // 1. 직접 투자 (Buy & Hold)
+    // 1. 직접 투자 (Buy & Hold) - 연초 납입 통일
     let directBalance = 0, directPrincipal = 0;
     for (let i = 0; i < duration; i++) {
+        directBalance += contribution; // 연초 납입 원금 투입
+        
         let div = directBalance * divYield;
-        let divTax = div * 0.15;
-        if (div > 20000000) divTax += (div - 20000000) * 0.20;
+        let divTax = div * 0.154; // 배당소득세 15.4%로 수정
+        if (div > 20000000) divTax += (div - 20000000) * 0.20; // 2000만원 초과분 종합과세 가정
+        
         let afterTaxDiv = div - divTax;
         let capGain = directBalance * (directRate - divYield);
-        directBalance += contribution + afterTaxDiv + capGain;
-        directPrincipal += contribution + afterTaxDiv;
+        
+        directBalance += afterTaxDiv + capGain;
+        directPrincipal += contribution + afterTaxDiv; 
     }
     let totalCapGain = Math.max(0, directBalance - directPrincipal);
-    let finalCapTax = Math.max(0, totalCapGain - 2500000) * 0.22;
+    let finalCapTax = Math.max(0, totalCapGain - 2500000) * 0.22; // 해외주식 양도소득세 22% 가정
     let directFinal = directBalance - finalCapTax;
 
-    // 2. ISA (만기 유지)
+    // 2. ISA (만기 유지) - 기존 로직 정상
     let isaLongBal = 0;
     for (let i = 0; i < duration; i++) {
         isaLongBal = (isaLongBal + contribution) * (1 + baseRate);
@@ -150,16 +154,17 @@ function calculateSimulation(contribution, duration, baseRate, directRate, divYi
     let isaLongTax = Math.max(0, isaLongGain - 2000000) * 0.099;
     let isaLongFinal = isaLongBal - isaLongTax;
 
-    // 3. ISA (3년 초기화)
+    // 3. ISA (3년 초기화) - (납입한도 무시 가정 유지하되, 이익금 정산 로직 명확화)
     let isa3yrBal = 0, curPeriodPrincipal = 0;
     for (let yr = 1; yr <= duration; yr++) {
         isa3yrBal = (isa3yrBal + contribution) * (1 + baseRate);
         curPeriodPrincipal += contribution;
+        
         if (yr % 3 === 0) {
             let periodGain = Math.max(0, isa3yrBal - curPeriodPrincipal);
             let tax = Math.max(0, periodGain - 2000000) * 0.099;
             isa3yrBal -= tax;
-            curPeriodPrincipal = isa3yrBal;
+            curPeriodPrincipal = isa3yrBal; // 재가입 시 세후 전액이 원금이 됨
         }
     }
     if (duration % 3 !== 0) {
@@ -169,24 +174,33 @@ function calculateSimulation(contribution, duration, baseRate, directRate, divYi
     }
     let isa3yrFinal = isa3yrBal;
 
-    // 4. 연금저축펀드 (+환급금 재투자)
+    // 4. 연금저축펀드 (+환급금 재투자) - 직접투자와 동일하게 연초 납입/환급으로 수정
     let penMainBal = 0, penSideBal = 0, penSidePrincipal = 0;
     for (let i = 0; i < duration; i++) {
         penMainBal = (penMainBal + contribution) * (1 + baseRate);
+        
         let refund = contribution * 0.132;
+        penSideBal += refund; // 세액공제 환급금을 연초에 즉시 재투자한다고 가정
+        
         let sideDiv = penSideBal * divYield;
-        let sideDivTax = sideDiv * 0.15;
+        let sideDivTax = sideDiv * 0.154; // 배당소득세 15.4%
         if (sideDiv > 20000000) sideDivTax += (sideDiv - 20000000) * 0.20;
+        
         let sideAfterTaxDiv = sideDiv - sideDivTax;
         let sideCapGain = penSideBal * (baseRate - divYield);
-        penSideBal += refund + sideAfterTaxDiv + sideCapGain;
+        
+        penSideBal += sideAfterTaxDiv + sideCapGain;
         penSidePrincipal += refund + sideAfterTaxDiv;
     }
-    let penMainTax = penMainBal * 0.165;
+    
+    // 일시금 수령 가정 시 16.5% 기타소득세 부과
+    let penMainTax = penMainBal * 0.165; 
     let penMainFin = penMainBal - penMainTax;
+    
     let sideCapGainTotal = Math.max(0, penSideBal - penSidePrincipal);
-    let sideCapTax = Math.max(0, sideCapGainTotal - 2500000) * 0.22;
+    let sideCapTax = Math.max(0, sideCapGainTotal - 2500000) * 0.22; // 직투 계좌(해외주식) 가정
     let penSideFin = penSideBal - sideCapTax;
+    
     let pensionFinal = penMainFin + penSideFin;
 
     return {
@@ -194,7 +208,7 @@ function calculateSimulation(contribution, duration, baseRate, directRate, divYi
         _detail: {
             directBal: directBalance, directPrincipal, finalCapTax,
             isaLongBal, isaLongPrincipal, isaLongTax,
-            isa3yrBal: isa3yrFinal, // after tax
+            isa3yrBal: isa3yrFinal, 
             penMainBal, penMainTax, penSideBal, sideCapTax
         }
     };
